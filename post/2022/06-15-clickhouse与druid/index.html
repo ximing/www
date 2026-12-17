@@ -1,0 +1,450 @@
+<!DOCTYPE html><html lang="zh-Hans"><head><script>
+      // 主题初始化(防闪烁),逐字平移自 gatsby-ssr.tsx:12-27。
+      // 必须在 head 最前同步执行:先读 localStorage/系统偏好落 data-theme,
+      // 再让后续 CSS 解析与首帧绘制直接命中正确主题。
+      ;(function () {
+        var root = document.documentElement;
+        var theme = "light";
+        try {
+          var stored = localStorage.getItem("blog-theme");
+          if (stored === "light" || stored === "dark") theme = stored;
+          else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) theme = "dark";
+        } catch (error) {
+          if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) theme = "dark";
+        }
+        if (theme === "dark") root.setAttribute("data-theme", "dark");
+        else root.removeAttribute("data-theme");
+        root.style.colorScheme = theme;
+        root.setAttribute("data-theme-ready", "");
+        root.setAttribute("data-js", "");
+        try {
+          if (localStorage.getItem("toc-collapsed") === "false") {
+            root.setAttribute("data-toc", "open");
+          } else {
+            root.removeAttribute("data-toc");
+          }
+        } catch (error) {}
+      })();
+    </script><script>
+      // 换页重应用(方案 §6.4):ClientRouter 换页后新 document 的 head 内联脚本
+      // 不再执行,这里在 astro:after-swap 重放同一套判定。document 对象跨换页存活,
+      // 监听只需注册一次。T7 挂 ClientRouter 前此监听器永不触发,无副作用。
+      document.addEventListener("astro:after-swap", function () {
+        var root = document.documentElement;
+        var theme = "light";
+        try {
+          var stored = localStorage.getItem("blog-theme");
+          if (stored === "light" || stored === "dark") theme = stored;
+          else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) theme = "dark";
+        } catch (error) {
+          if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) theme = "dark";
+        }
+        if (theme === "dark") root.setAttribute("data-theme", "dark");
+        else root.removeAttribute("data-theme");
+        root.style.colorScheme = theme;
+        root.setAttribute("data-theme-ready", "");
+        root.setAttribute("data-js", "");
+        try {
+          if (localStorage.getItem("toc-collapsed") === "false") {
+            root.setAttribute("data-toc", "open");
+          } else {
+            root.removeAttribute("data-toc");
+          }
+        } catch (error) {}
+      });
+    </script><meta charset="utf-8"><meta http-equiv="x-ua-compatible" content="ie=edge"><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><title>实时 OLAP：列存与预聚合的两条路线 | 一席之地</title><meta name="description" content="系列目录 MySQL 索引与慢查询：B+ 树如何减少扫描 声明式事务之下：InnoDB 的 MVCC 与锁 接入层：Nginx 反向代理与 OpenResty 的边界 Web 容器与 Netty：线程模型之下的 IO 模型 Redis（上）：缓存用法与单线程模型的限制 Redis…"><meta property="og:title" content="实时 OLAP：列存与预聚合的两条路线"><meta property="og:description" content="系列目录 MySQL 索引与慢查询：B+ 树如何减少扫描 声明式事务之下：InnoDB 的 MVCC 与锁 接入层：Nginx 反向代理与 OpenResty 的边界 Web 容器与 Netty：线程模型之下的 IO 模型 Redis（上）：缓存用法与单线程模型的限制 Redis…"><meta property="og:type" content="website"><meta name="twitter:card" content="summary"><meta name="twitter:creator" content="ximing"><meta name="twitter:title" content="实时 OLAP：列存与预聚合的两条路线"><meta name="twitter:description" content="系列目录 MySQL 索引与慢查询：B+ 树如何减少扫描 声明式事务之下：InnoDB 的 MVCC 与锁 接入层：Nginx 反向代理与 OpenResty 的边界 Web 容器与 Netty：线程模型之下的 IO 模型 Redis（上）：缓存用法与单线程模型的限制 Redis…"><meta name="keywords" content="后端"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap"></noscript><link rel="icon" href="/favicon.ico"><meta name="theme-color" content="#663399"><link rel="icon" href="/favicon-32x32.png" type="image/png"><link rel="manifest" href="/manifest.webmanifest" crossorigin="anonymous"><link rel="apple-touch-icon" sizes="48x48" href="/icons/icon-48x48.png"><link rel="apple-touch-icon" sizes="72x72" href="/icons/icon-72x72.png"><link rel="apple-touch-icon" sizes="96x96" href="/icons/icon-96x96.png"><link rel="apple-touch-icon" sizes="144x144" href="/icons/icon-144x144.png"><link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192x192.png"><link rel="apple-touch-icon" sizes="256x256" href="/icons/icon-256x256.png"><link rel="apple-touch-icon" sizes="384x384" href="/icons/icon-384x384.png"><link rel="apple-touch-icon" sizes="512x512" href="/icons/icon-512x512.png"><link rel="alternate" type="application/rss+xml" title="yixi RSS Feed" href="/rss.xml"><meta name="astro-view-transitions-enabled" content="true"><meta name="astro-view-transitions-fallback" content="animate"><script type="module" src="/_astro/ClientRouter.astro_astro_type_script_index_0_lang.fM-fIwjX.js"></script><link rel="stylesheet" href="/_astro/globals.DkONbNut.css"><link rel="stylesheet" href="/_astro/BaseLayout.HA2vYDGo.css"><script type="module" src="/_astro/page.D8DGXkYy.js"></script></head><body><div class="flex flex-col min-h-screen bg-background"><style>astro-island,astro-slot,astro-static-slot{display:contents}</style><script>(function(){let e=async e=>{await(await e())()};(self.Astro||(self.Astro={})).load=e,window.dispatchEvent(new Event(`astro:load`))})();</script><script>(function(){function e(t){"@babel/helpers - typeof";return e=typeof Symbol==`function`&&typeof Symbol.iterator==`symbol`?function(e){return typeof e}:function(e){return e&&typeof Symbol==`function`&&e.constructor===Symbol&&e!==Symbol.prototype?`symbol`:typeof e},e(t)}function t(t,n){if(e(t)!=`object`||!t)return t;var r=t[Symbol.toPrimitive];if(r!==void 0){var i=r.call(t,n||`default`);if(e(i)!=`object`)return i;throw TypeError(`@@toPrimitive must return a primitive value.`)}return(n===`string`?String:Number)(t)}function n(n){var r=t(n,`string`);return e(r)==`symbol`?r:r+``}function r(e,t,r){return(t=n(t))in e?Object.defineProperty(e,t,{value:r,enumerable:!0,configurable:!0,writable:!0}):e[t]=r,e}let i=/* @__PURE__ */ new Set([`__proto__`,`constructor`,`prototype`]);{let e={0:e=>a(e),1:e=>n(e),2:e=>new RegExp(e),3:e=>new Date(e),4:e=>new Map(n(e)),5:e=>new Set(n(e)),6:e=>BigInt(e),7:e=>new URL(e),8:e=>new Uint8Array(e),9:e=>new Uint16Array(e),10:e=>new Uint32Array(e),11:e=>1/0*e},t=t=>{let[n,r]=t;return n in e?e[n](r):void 0},n=e=>e.map(t),a=e=>typeof e!=`object`||!e?e:Object.fromEntries(Object.entries(e).map(([e,n])=>[e,t(n)]));class o extends HTMLElement{constructor(...e){super(...e),r(this,`Component`,void 0),r(this,`hydrator`,void 0),r(this,`hydrate`,async()=>{var e;if(!this.hydrator||!this.isConnected)return;let t=(e=this.parentElement)==null?void 0:e.closest(`astro-island[ssr]`);if(t){t.addEventListener(`astro:hydrate`,this.hydrate,{once:!0});return}let n=this.querySelectorAll(`astro-slot`),r={},i=this.querySelectorAll(`template[data-astro-template]`);for(let e of i){let t=e.closest(this.tagName);t!=null&&t.isSameNode(this)&&(r[e.getAttribute(`data-astro-template`)||`default`]=e.innerHTML,e.remove())}for(let e of n){let t=e.closest(this.tagName);t!=null&&t.isSameNode(this)&&(r[e.getAttribute(`name`)||`default`]=e.innerHTML)}let o;try{o=this.hasAttribute(`props`)?a(JSON.parse(this.getAttribute(`props`))):{}}catch(e){let t=this.getAttribute(`component-url`)||`<unknown>`,n=this.getAttribute(`component-export`);throw n&&(t+=` (export ${n})`),console.error(`[hydrate] Error parsing props for component ${t}`,this.getAttribute(`props`),e),e}await this.hydrator(this)(this.Component,o,r,{client:this.getAttribute(`client`)}),this.removeAttribute(`ssr`),this.dispatchEvent(new CustomEvent(`astro:hydrate`))}),r(this,`unmount`,()=>{this.isConnected||this.dispatchEvent(new CustomEvent(`astro:unmount`))})}disconnectedCallback(){document.removeEventListener(`astro:after-swap`,this.unmount),document.addEventListener(`astro:after-swap`,this.unmount,{once:!0})}connectedCallback(){if(!this.hasAttribute(`await-children`)||document.readyState===`interactive`||document.readyState===`complete`)this.childrenConnectedCallback();else{let e=()=>{document.removeEventListener(`DOMContentLoaded`,e),t.disconnect(),this.childrenConnectedCallback()},t=new MutationObserver(()=>{var t;((t=this.lastChild)==null?void 0:t.nodeType)===Node.COMMENT_NODE&&this.lastChild.nodeValue===`astro:end`&&(this.lastChild.remove(),e())});t.observe(this,{childList:!0}),document.addEventListener(`DOMContentLoaded`,e)}}async childrenConnectedCallback(){let e=this.getAttribute(`before-hydration-url`);e&&await import(e),this.start()}getRetryImportUrl(e){let t=new URL(e,document.baseURI);return t.searchParams.set(`astro-retry`,Date.now().toString()),t.toString()}async importWithRetry(e){try{return await import(e)}catch(t){return await new Promise(e=>setTimeout(e,1e3)),import(this.getRetryImportUrl(e))}}handleHydrationError(e){let t=this.getAttribute(`component-url`),n=new CustomEvent(`astro:hydration-error`,{cancelable:!0,bubbles:!0,composed:!0,detail:{error:e,componentUrl:t}});this.dispatchEvent(n)&&console.error(`[astro-island] Error hydrating ${t}`,e)}async start(){let e=JSON.parse(this.getAttribute(`opts`)),t=this.getAttribute(`client`);if(Astro[t]===void 0)window.addEventListener(`astro:${t}`,()=>this.start(),{once:!0});else try{await Astro[t](async()=>{let e=this.getAttribute(`renderer-url`);try{let[t,{default:n}]=await Promise.all([this.importWithRetry(this.getAttribute(`component-url`)),e?this.importWithRetry(e):Promise.resolve({default:()=>()=>{}})]),r=this.getAttribute(`component-export`)||`default`;if(r.includes(`.`)){this.Component=t;for(let e of r.split(`.`)){if(i.has(e)||!this.Component||typeof this.Component!=`object`&&typeof this.Component!=`function`||!Object.hasOwn(this.Component,e))throw Error(`Invalid component export path: ${r}`);this.Component=this.Component[e]}}else{if(i.has(r))throw Error(`Invalid component export path: ${r}`);this.Component=t[r]}return this.hydrator=n,this.hydrate}catch(e){return this.handleHydrationError(e),()=>{}}},e,this)}catch(e){this.handleHydrationError(e)}}attributeChangedCallback(){this.hydrate()}}r(o,`observedAttributes`,[`props`]),customElements.get(`astro-island`)||customElements.define(`astro-island`,o)}})();</script><astro-island uid="Z1kVJxT" prefix="r10" component-url="/_astro/SiteChrome.BcZ1QeWK.js" component-export="default" renderer-url="/_astro/client.CNwyrcNE.js" props="{&quot;avatar&quot;:[0,{&quot;src&quot;:[0,&quot;/_astro/profile-pic.CfB-s2yk_Z19Y47.jpg&quot;],&quot;srcset&quot;:[0],&quot;sizes&quot;:[0],&quot;width&quot;:[0,40],&quot;height&quot;:[0,40],&quot;format&quot;:[0,&quot;jpg&quot;],&quot;lqip&quot;:[0,&quot;data:image/webp;base64,UklGRowAAABXRUJQVlA4IIAAAACwBACdASoYABgAPzmMvlevKSYjqAqp4CcJQBdgAbF7hrGex3VstX9fDyZGDkgAAP3qdfdjLrge33q05sbZsarhJfkZt3vWCcCsIejee8Yg+AmFoShjXMce8BWX5ugkUkYXe6fc/Ft+1B65Whv2HhMIBk5Yj5y7U19lALUxIAAAAA==&quot;]}],&quot;author&quot;:[0,&quot;ximing&quot;],&quot;title&quot;:[0,&quot;一席之地&quot;],&quot;data-astro-transition-persist&quot;:[0,&quot;chrome&quot;]}" ssr client="load" opts="{&quot;name&quot;:&quot;SiteChrome&quot;,&quot;value&quot;:true}" data-astro-transition-persist="chrome" await-children><header class="sticky top-0 z-50 w-full border-0 backdrop-blur-md transition-shadow duration-300 bg-background-80"><div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8"><div class="flex items-center justify-between h-16"><a href="/" class="flex items-center gap-3 text-accent hover:text-accent-hover transition-colors group"><img src="/_astro/profile-pic.CfB-s2yk_Z19Y47.jpg" width="40" height="40" alt="ximing" class="w-10 h-10 rounded-full ring-2 ring-accent-subtle group-hover:ring-accent transition-all"/><span class="font-semibold text-lg hidden sm:block font-serif">一席之地</span></a><div class="flex items-center gap-4"><nav class="hidden lg:flex items-center gap-6"><a href="/" data-nav-to="/" class="nav-link py-2 text-sm font-medium">Home</a><a href="/blog/" data-nav-to="/blog/" class="nav-link py-2 text-sm font-medium">Blog</a><a href="/thoughts/" data-nav-to="/thoughts/" class="nav-link py-2 text-sm font-medium">Thoughts</a><a href="/works/" data-nav-to="/works/" class="nav-link py-2 text-sm font-medium">Works</a><a href="/series/" data-nav-to="/series/" class="nav-link py-2 text-sm font-medium">Series</a><a href="/photos/" data-nav-to="/photos/" class="nav-link py-2 text-sm font-medium">Photos</a><a href="/tags/" data-nav-to="/tags/" class="nav-link py-2 text-sm font-medium">Tags</a><a href="/about/" data-nav-to="/about/" class="nav-link py-2 text-sm font-medium">About</a><a href="https://github.com/ximing" target="_blank" rel="noopener noreferrer" class="nav-link py-2 text-sm font-medium">GitHub</a></nav><button class="relative inline-flex items-center justify-center w-10 h-10 rounded-lg bg-background-secondary text-foreground hover:bg-background-tertiary hover:shadow-xs hover:text-accent transition-all duration-200 focus:outline-hidden focus:ring-2 focus:ring-accent cursor-pointer" aria-label="搜索" title="搜索"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M192,112a80,80,0,1,1-80-80A80,80,0,0,1,192,112Z" opacity="0.2"></path><path d="M229.66,218.34,179.6,168.28a88.21,88.21,0,1,0-11.32,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"></path></svg></button><button class="
+        relative inline-flex items-center justify-center
+        w-10 h-10 rounded-lg
+        bg-background-secondary
+        text-foreground
+        hover:bg-background-tertiary hover:shadow-xs hover:text-accent
+        transition-all duration-200
+        focus:outline-hidden focus:ring-2 focus:ring-accent
+        cursor-pointer
+      " aria-label="切换主题" title="切换主题"><span class="
+          inline-block transition-transform duration-300 ease-in-out
+          rotate-0
+        "><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 256 256" class="hidden text-primary dark-theme-icon" aria-hidden="true"><path d="M184,128a56,56,0,1,1-56-56A56,56,0,0,1,184,128Z" opacity="0.2"></path><path d="M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 256 256" class="light-theme-icon text-primary" aria-hidden="true"><path d="M227.89,147.89A96,96,0,1,1,108.11,28.11,96.09,96.09,0,0,0,227.89,147.89Z" opacity="0.2"></path><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"></path></svg></span></button><button class="lg:hidden relative inline-flex items-center justify-center w-10 h-10 rounded-lg bg-background-secondary text-foreground hover:bg-background-tertiary hover:shadow-xs hover:text-accent transition-all duration-200 focus:outline-hidden focus:ring-2 focus:ring-accent" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-menu"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 256 256" class="text-foreground" aria-hidden="true"><path d="M216,64V192H40V64Z" opacity="0.2"></path><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z"></path></svg></button></div></div></div></header><div id="mobile-menu" class="fixed inset-0 z-40 overflow-hidden lg:hidden pointer-events-none invisible" role="dialog" aria-modal="true" aria-label="移动端导航菜单"><div class="absolute inset-0 bg-background-95 backdrop-blur-lg transition-opacity duration-300 opacity-0" aria-hidden="true"></div><div class="relative bg-background border-b border-theme shadow-xl transition-all duration-300 ease-out -translate-y-full opacity-0"><div class="pt-20 pb-8 px-6"><button class="absolute top-4 right-4 inline-flex items-center justify-center w-10 h-10 rounded-lg bg-background-secondary text-foreground hover:bg-background-tertiary hover:text-accent hover:shadow-xs transition-all duration-200" aria-label="关闭菜单"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z" opacity="0.2"></path><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"></path></svg></button><nav class="space-y-2"><a href="/" data-nav-to="/" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">Home</a><a href="/blog/" data-nav-to="/blog/" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">Blog</a><a href="/thoughts/" data-nav-to="/thoughts/" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">Thoughts</a><a href="/works/" data-nav-to="/works/" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">Works</a><a href="/series/" data-nav-to="/series/" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">Series</a><a href="/photos/" data-nav-to="/photos/" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">Photos</a><a href="/tags/" data-nav-to="/tags/" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">Tags</a><a href="/about/" data-nav-to="/about/" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">About</a><a href="https://github.com/ximing" target="_blank" rel="noopener noreferrer" class="block px-4 py-3 text-lg font-medium text-foreground-secondary hover:text-accent hover:bg-accent-subtle rounded-lg transition-all duration-200 -translate-y-4 opacity-0" style="transition-delay:0ms">GitHub</a></nav><div class="mt-8 pt-6 border-t border-theme"><p class="text-sm text-foreground-muted text-center font-serif italic">Digital Garden - 数字花园</p></div></div></div></div><!--astro:end--></astro-island><main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8"><article><div id="reading-progress" aria-hidden="true" class="fixed top-0 left-0 z-60 h-0.5 w-full bg-accent" style="display: none; transform: scaleX(0); transform-origin: left;"></div><div class="xl:grid xl:grid-cols-[minmax(0,1fr)_auto] xl:gap-10"><div class="min-w-0"><nav class="fade-in mb-6" aria-label="Breadcrumb"><a href="/" class="inline-flex items-center text-xs text-foreground-muted hover:text-accent transition-colors duration-200 group" id="post-back"><span class="mr-1 transition-transform duration-200 group-hover:-translate-x-1">←</span><span data-back-label>返回首页</span></a></nav><header class="mb-8 fade-in"><div class="mb-3"><a href="/series/middleware/" class="inline-flex items-center gap-1.5 text-xs text-foreground-muted hover:text-accent transition-colors duration-200"><span class="text-accent">📖</span><span>《后端中间件学习笔记》· 第 21 篇 · 共 21 篇</span></a></div><h1 class="text-xl sm:text-2xl lg:text-3xl font-bold text-foreground leading-tight mb-4" style="font-family: 'Noto Serif SC', Georgia, 'Times New Roman', serif;">实时 OLAP：列存与预聚合的两条路线</h1><div class="flex flex-wrap items-center gap-3 text-xs text-foreground-muted"><div class="flex items-center gap-1.5"><span>📅</span><time>2022-06-15</time></div><div class="flex items-center gap-1.5"><span>⏱</span><span>3 分钟阅读</span></div><span class="text-foreground-muted">·</span><div class="flex flex-wrap gap-1.5"><a href="/tags/后端/" class="inline-flex items-center px-2 py-0.5 text-[11px] font-medium text-accent bg-accent-subtle rounded-full hover:bg-accent hover:text-accent-foreground transition-colors duration-200" style="border-radius: 12px 16px 10px 18px;">#后端</a></div></div></header><div class="prose max-w-none fade-in article-content text-foreground" style="font-family: 'Noto Sans SC', system-ui, -apple-system, sans-serif;"><h2 id="系列目录">系列目录<a aria-hidden="true" tabindex="-1" href="#系列目录"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h2>
+<ol>
+<li><a href="/post/2015/10-24-mysql%E7%B4%A2%E5%BC%95%E4%B8%8E%E6%85%A2%E6%9F%A5%E8%AF%A2/">MySQL 索引与慢查询：B+ 树如何减少扫描</a></li>
+<li><a href="/post/2016/12-10-innodb%E4%BA%8B%E5%8A%A1%E4%B8%8E%E9%94%81/">声明式事务之下：InnoDB 的 MVCC 与锁</a></li>
+<li><a href="/post/2017/01-18-nginx%E6%8E%A5%E5%85%A5%E5%B1%82/">接入层：Nginx 反向代理与 OpenResty 的边界</a></li>
+<li><a href="/post/2017/02-15-web%E5%AE%B9%E5%99%A8%E4%B8%8Enetty/">Web 容器与 Netty：线程模型之下的 IO 模型</a></li>
+<li><a href="/post/2017/03-15-redis%E7%BC%93%E5%AD%98%E4%B8%8E%E5%8D%95%E7%BA%BF%E7%A8%8B%E6%A8%A1%E5%9E%8B/">Redis（上）：缓存用法与单线程模型的限制</a></li>
+<li><a href="/post/2017/08-23-redis%E8%B6%85%E5%87%BA%E7%BC%93%E5%AD%98%E7%9A%84%E7%94%A8%E6%B3%95/">Redis（下）：超出缓存用途的用法：锁、队列与排行榜</a></li>
+<li><a href="/post/2017/09-13-%E8%BF%9E%E6%8E%A5%E6%B1%A0%E4%B8%8Emybatis/">数据库访问层：连接池与 MyBatis 的显式 SQL</a></li>
+<li><a href="/post/2018/01-24-kafka%E5%90%9E%E5%90%90%E7%9A%84%E6%9D%A5%E6%BA%90/">Kafka（上）：吞吐的来源是顺序 IO</a></li>
+<li><a href="/post/2018/05-30-kafka%E5%8F%AF%E9%9D%A0%E6%80%A7%E7%9A%84%E8%BE%B9%E7%95%8C/">Kafka（下）：生产端、broker 与消费端的可靠性配置</a></li>
+<li><a href="/post/2018/07-25-rpc%E6%A1%86%E6%9E%B6%E7%9A%84%E4%BB%A3%E4%BB%B7/">RPC 框架：像本地调用一样调远程的代价</a></li>
+<li><a href="/post/2018/09-26-%E6%B6%88%E6%81%AF%E8%AF%AD%E4%B9%89at-least-once/">消息语义：按 at-least-once 设计业务代码</a></li>
+<li><a href="/post/2019/03-13-%E7%86%94%E6%96%AD%E9%99%90%E6%B5%81%E4%B8%AD%E9%97%B4%E4%BB%B6/">熔断与限流中间件：把失败当作正常状态管理</a></li>
+<li><a href="/post/2019/05-15-leaf%E5%94%AF%E4%B8%80id%E7%94%9F%E6%88%90/">唯一 ID 中间件 Leaf：号段模式与雪花模式</a></li>
+<li><a href="/post/2019/07-17-rocketmq%E4%BA%8B%E5%8A%A1%E6%B6%88%E6%81%AF/">RocketMQ 的事务消息与延迟消息</a></li>
+<li><a href="/post/2019/10-16-%E5%88%86%E5%B8%83%E5%BC%8F%E4%BB%BB%E5%8A%A1%E8%B0%83%E5%BA%A6/">分布式任务调度：同一时刻只跑一份</a></li>
+<li><a href="/post/2020/03-18-zookeeper%E4%B8%8E%E5%85%B1%E8%AF%86/">ZooKeeper/etcd：小数据强一致的协调服务</a></li>
+<li><a href="/post/2020/08-19-%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E7%9A%84%E4%BB%A3%E4%BB%B7/">分库分表：用应用层复杂度换数据库容量</a></li>
+<li><a href="/post/2020/11-18-%E5%88%86%E5%B8%83%E5%BC%8F%E4%BA%8B%E5%8A%A1/">分布式事务：2PC 的代价与业务补偿模式</a></li>
+<li><a href="/post/2021/03-17-elasticsearch%E4%B8%8D%E6%98%AF%E6%95%B0%E6%8D%AE%E5%BA%93/">Elasticsearch 的近实时模型与误用为数据库的后果</a></li>
+<li><a href="/post/2021/10-20-%E9%93%BE%E8%B7%AF%E8%BF%BD%E8%B8%AA/">链路追踪：Dapper 模型与埋点的取舍</a></li>
+<li><strong>实时 OLAP：列存与预聚合的两条路线（本篇）</strong></li>
+</ol>
+<h2 id="mysql-执行看板查询的限制">MySQL 执行看板查询的限制<a aria-hidden="true" tabindex="-1" href="#mysql-执行看板查询的限制"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h2>
+<p>对 ClickHouse 和 Druid 的理解主要来自官方文档研读与本地实验验证，尚无生产环境落地经验。曾基于 ClickHouse 22.x 和 Druid 0.22 单节点环境，验证列式存储的读取与压缩特性、MergeTree 排序键的数据跳过机制，以及 Druid Rollup 的数据聚合与行数压缩效果。对于多节点集群运维、数据摄入背压、查询限流及冷热数据分层等生产级能力，目前以原理理解为主，尚未经过实际生产验证，相关结论会明确区分理论认知与实践经验。</p>
+<h3 id="场景背景为什么需要列式-olap-引擎">场景背景：为什么需要列式 OLAP 引擎<a aria-hidden="true" tabindex="-1" href="#场景背景为什么需要列式-olap-引擎"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>目标场景是典型的数据看板查询，例如按小时统计订单量、按渠道汇总 GMV、按省份统计活跃用户数。</p>
+<p>这类查询有几个共同特征：</p>
+<ul>
+<li><strong>扫描数据量大</strong>：通常涉及数千万至数亿行数据。</li>
+<li><strong>参与计算的列少</strong>：一般只需要几个维度列和度量列。</li>
+<li><strong>以聚合计算为主</strong>：主要执行 <code class="language-text">GROUP BY</code>、<code class="language-text">SUM</code>、<code class="language-text">COUNT</code>、<code class="language-text">AVG</code> 等操作。</li>
+<li><strong>返回结果集小</strong>：扫描大量原始数据后，通常只返回几十至几百行聚合结果。</li>
+</ul>
+<p>本质上，这类查询需要从大量数据中提取少数列，完成批量计算，再将结果压缩成较小的聚合结果集。</p>
+<p><strong>MySQL 的问题主要在于行式存储与索引机制不完全匹配这种访问模式。</strong></p>
+<p><a href="/post/2015/10-24-mysql%E7%B4%A2%E5%BC%95%E4%B8%8E%E6%85%A2%E6%9F%A5%E8%AF%A2/">MySQL 索引与慢查询：B+ 树如何减少扫描</a>介绍过 B+ 树如何利用有序性减少数据扫描。但看板查询的过滤条件和分组维度往往是动态组合的，很难通过有限的联合索引覆盖所有查询模式。</p>
+<p>当查询无法有效利用索引时，就需要扫描大量记录。InnoDB 以行式结构存储数据，扫描聚簇索引时，即使查询只需要少数几列，也会读取包含其他字段的数据页，产生额外的 I/O 和数据处理开销。</p>
+<p>覆盖索引可以缓解这一问题，但面对灵活多变的维度组合，维护大量联合索引又会增加存储成本和写入开销。</p>
+<p>因此，MySQL 并不是不能完成聚合查询，而是在大规模、多维度、动态分析场景下，行式存储和 B+ 树索引难以同时兼顾查询灵活性与扫描效率。</p>
+<p><strong>Elasticsearch 的问题则有所不同：它具备列式聚合能力，但整体架构首先服务于搜索场景。</strong></p>
+<p><a href="/post/2021/03-17-elasticsearch%E4%B8%8D%E6%98%AF%E6%95%B0%E6%8D%AE%E5%BA%93/">Elasticsearch 的近实时模型与误用为数据库的后果</a>介绍过 ES 的近实时索引机制。</p>
+<p>与 MySQL 不同，Elasticsearch 并非依赖行式存储完成聚合。它使用 Doc Values 以列式方式保存字段值，可以高效支持排序、分组及数值聚合。对于带有选择性过滤条件的聚合查询，倒排索引还能帮助快速缩小待计算的文档集合。</p>
+<p>但在数据看板场景中，如果查询需要扫描大范围数据，并对少量数值列进行持续、高频的聚合计算，那么 ES 的搜索能力未必能带来明显收益。</p>
+<p>此外，ES 通常同时维护 <code class="language-text">_source</code>、倒排索引和 Doc Values 等数据结构。这些结构各自服务于文档获取、检索和聚合，但对于以数值分析为主的场景，也意味着额外的索引构建成本和存储开销。</p>
+<p>因此，ES 并非不适合聚合，而是当业务以大规模结构化数据的扫描与聚合为核心、对全文检索依赖较低时，专用 OLAP 引擎往往值得优先评估。</p>
+<p><strong>这也是引入 ClickHouse 和 Druid 的出发点。</strong></p>
+<p>相比围绕事务访问或搜索检索构建的存储与执行机制，ClickHouse 和 Druid 更直接地针对分析型查询进行优化：通过列式存储减少无关字段读取，通过编码和压缩降低 I/O 成本，并结合数据组织、索引或预聚合机制减少实际需要处理的数据量。</p>
+<p>接下来重点研究的是：<strong>列式存储究竟减少了哪些开销，ClickHouse 的 MergeTree 如何通过数据排序与稀疏索引减少扫描，以及 Druid 如何通过 Rollup 在摄入阶段减少后续聚合的数据规模。</strong></p>
+<h2 id="列存为什么适合分析型查询">列存为什么适合分析型查询<a aria-hidden="true" tabindex="-1" href="#列存为什么适合分析型查询"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h2>
+<p>行存与列存的核心区别是<strong>数据在物理存储中的组织方式不同</strong>。</p>
+<p>行式存储将同一行的字段组织在一起，适合按主键查询、读取或修改少量完整记录；列式存储将同一列的数据集中组织，适合跨大量记录读取少数列并执行聚合计算。</p>
+<p>例如，一个订单表包含 50 列：</p>
+<ul>
+<li>OLTP 查询：根据订单 ID 获取一条订单记录，通常需要读取该订单的大部分字段。</li>
+<li>OLAP 查询：统计最近 30 天各渠道的 GMV，可能只需要读取 <code class="language-text">event_time</code>、<code class="language-text">channel</code>、<code class="language-text">amount</code> 三列，但需要处理数千万条订单。</li>
+</ul>
+<p>两类查询的访问模式不同。前者关注<strong>快速定位少量记录</strong>，后者关注<strong>高效扫描大量数据中的少数列</strong>。</p>
+<p>列式存储主要通过以下三个方面降低分析查询的执行成本。</p>
+<h3 id="1-按列读取减少无关数据的-io">1. 按列读取：减少无关数据的 I/O<a aria-hidden="true" tabindex="-1" href="#1-按列读取减少无关数据的-io"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>查询「按渠道汇总 GMV」时，实际只需要 <code class="language-text">channel</code> 和 <code class="language-text">amount</code> 两列。</p>
+<p>对于行式存储，如果查询需要扫描大量聚簇索引记录，数据库需要读取包含其他字段的数据页，即使最终只有两列参与计算，也会产生额外的 I/O 和数据解析开销。</p>
+<p>列式存储可以只读取查询所需的列，避免加载无关字段。</p>
+<p>假设订单表有 50 列，查询只涉及其中 2 列，列存理论上可以显著减少读取的数据量。但实际收益还取决于各列的宽度、压缩率、索引、缓存和数据组织方式，不能简单按列数比例估算。</p>
+<p>MySQL 也可以通过覆盖索引减少无关字段的读取，因此列存的优势并不是「行存一定读取整行」，而是<strong>列存天然适合大量记录、少数列参与计算的访问模式，不需要为每种查询组合单独维护覆盖索引</strong>。</p>
+<h3 id="2-编码与压缩降低存储和扫描成本">2. 编码与压缩：降低存储和扫描成本<a aria-hidden="true" tabindex="-1" href="#2-编码与压缩降低存储和扫描成本"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>同一列的数据类型一致，通常具有更明显的统计特征，适合针对性编码和压缩。</p>
+<p>例如订单表中的 <code class="language-text">channel</code>、<code class="language-text">province</code>、<code class="language-text">status</code> 等字段，取值种类相对有限，可以采用字典编码，将重复的字符串映射成较小的整数编码。</p>
+<p>其他常见技术包括：</p>
+<ul>
+<li><strong>字典编码</strong>：将重复值转换为编码，适合低基数字段。</li>
+<li><strong>Run-Length Encoding（RLE）</strong>：对连续重复值进行压缩。</li>
+<li><strong>Delta Encoding</strong>：存储相邻数值之间的差值，适合有序时间戳或数值序列。</li>
+<li><strong>通用压缩算法</strong>：进一步压缩编码后的数据。</li>
+</ul>
+<p>列存可以根据不同列的数据分布选择编码方式。压缩后不仅减少磁盘占用，也能降低查询时需要读取和传输的数据量。</p>
+<p>但压缩率并不是固定优势：高基数字符串、随机数据以及不同压缩算法都会影响结果。行式数据库同样可以使用页压缩等技术，只是列式布局通常更利于利用同类数据的局部规律。</p>
+<h3 id="3-向量化执行与延迟物化减少计算开销">3. 向量化执行与延迟物化：减少计算开销<a aria-hidden="true" tabindex="-1" href="#3-向量化执行与延迟物化减少计算开销"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>列式存储的优势不仅体现在 I/O，还体现在查询执行阶段。</p>
+<p>传统逐行执行方式以记录为单位处理数据；向量化执行则以一批数据为单位处理运算，例如一次读取数千个 <code class="language-text">amount</code> 值并完成过滤、求和等操作。</p>
+<p>这种批处理方式能够减少函数调用和解释执行开销，改善 CPU Cache 利用率，并让部分计算具备使用 SIMD 指令加速的条件。</p>
+<p>需要注意，<strong>向量化执行不等于所有计算都会自动使用 SIMD</strong>。具体收益取决于执行引擎、数据类型和算子实现。</p>
+<p>另一个相关优化是延迟物化（Late Materialization）。</p>
+<p>假设查询需要先过滤订单，再返回订单 ID 和金额。列式执行引擎可以先在过滤列上完成判断，记录匹配位置，之后再读取或组合需要输出的字段，而不必一开始就构造完整记录。</p>
+<p>这减少了不必要的数据读取和行数据重组。</p>
+<p>不过，延迟物化是一种执行策略，并非所有列式查询都会采用，也不是行式引擎完全不具备的能力。</p>
+<h3 id="小结">小结<a aria-hidden="true" tabindex="-1" href="#小结"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>列式存储的主要价值可以归纳为：</p>
+<p><strong>按列读取减少 I/O → 编码压缩降低数据量 → 批量执行提高 CPU 利用效率。</strong></p>
+<p>三者共同改善大规模分析查询的执行成本。</p>
+<p>这并不意味着列存全面优于行存。对于低延迟单行点查、频繁逐行更新，以及需要较强事务语义的业务，传统行式 OLTP 数据库通常仍然更合适。</p>
+<hr>
+<h2 id="clickhouse-与-druid两种不同的数据优化思路">ClickHouse 与 Druid：两种不同的数据优化思路<a aria-hidden="true" tabindex="-1" href="#clickhouse-与-druid两种不同的数据优化思路"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h2>
+<span class="prose-figure prose-figure-svg" style="aspect-ratio:1120 / 780"><img src="/linked/a39a44bae05bdb31fad619c9b0a107ff-22-olap-two-routes.svg" alt="行存与列存的布局对照，以及 ClickHouse 明细查询与 Druid 预聚合两条路线的取舍位置" width="1120" height="780" loading="lazy" decoding="async" class="prose-img-placeholder"></span>
+<p>列式存储降低了读取和计算成本，但如果查询必须扫描全部原始数据，数据规模仍然会影响执行时间。</p>
+<p>例如，一张包含一亿条订单的明细表，即使只读取 <code class="language-text">amount</code> 列，统计全部订单金额时仍然需要处理这一亿个值。</p>
+<p>要进一步提高性能，就需要回答两个问题：</p>
+<ol>
+<li><strong>能否减少需要扫描的数据范围？</strong></li>
+<li><strong>能否在查询之前就减少需要处理的数据行数？</strong></li>
+</ol>
+<p>ClickHouse 的 MergeTree 和 Druid 的 Rollup 分别展示了这两类优化思路。</p>
+<h3 id="1-clickhouse通过排序与稀疏索引减少扫描">1. ClickHouse：通过排序与稀疏索引减少扫描<a aria-hidden="true" tabindex="-1" href="#1-clickhouse通过排序与稀疏索引减少扫描"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>ClickHouse 的 MergeTree 是常用的表引擎，其核心设计之一是按照排序键组织数据，并通过稀疏主索引减少不必要的数据读取。</p>
+<p>以下面这张订单表为例：</p>
+<div class="gatsby-highlight" data-language="sql"><pre style="counter-reset: linenumber NaN" class="language-sql line-numbers"><code class="language-sql"><span class="token keyword">CREATE</span> <span class="token keyword">TABLE</span> orders_rt <span class="token punctuation">(</span>
+    channel String<span class="token punctuation">,</span>
+    event_time <span class="token keyword">DateTime</span><span class="token punctuation">,</span>
+    amount <span class="token keyword">Decimal</span><span class="token punctuation">(</span><span class="token number">18</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    province LowCardinality<span class="token punctuation">(</span>String<span class="token punctuation">)</span>
+<span class="token punctuation">)</span>
+<span class="token keyword">ENGINE</span> <span class="token operator">=</span> MergeTree<span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">PARTITION</span> <span class="token keyword">BY</span> toYYYYMM<span class="token punctuation">(</span>event_time<span class="token punctuation">)</span>
+<span class="token keyword">ORDER</span> <span class="token keyword">BY</span> <span class="token punctuation">(</span>channel<span class="token punctuation">,</span> event_time<span class="token punctuation">)</span><span class="token punctuation">;</span></code><span aria-hidden="true" class="line-numbers-rows" style="white-space: normal; width: auto; left: 0;"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span></pre></div>
+<p>其中：</p>
+<ul>
+<li><code class="language-text">PARTITION BY</code>：按照月份分区，支持按时间范围进行分区裁剪。</li>
+<li><code class="language-text">ORDER BY</code>：定义数据在各个 Part 内的排序方式。</li>
+<li><code class="language-text">LowCardinality(String)</code>：适合渠道、省份等重复值较多的字符串列，可以使用字典编码降低存储和处理成本。</li>
+</ul>
+<p><strong>MergeTree 的关键不是为每行建立索引，而是将数据组织成可以跳过的 Granule（颗粒）。</strong></p>
+<p>MergeTree 将写入的数据组织为多个 Part。每个 Part 内的数据按照排序键有序排列，并划分为多个 Granule。</p>
+<p>默认 <code class="language-text">index_granularity</code> 为 8192，即通常每约 8192 行对应一个索引标记。实际颗粒大小还可能受到自适应 Granularity 等设置影响。</p>
+<p>稀疏主索引保存各颗粒起始位置对应的主键值，配合数据 Mark 定位需要读取的数据范围。</p>
+<p>当查询包含：</p>
+<div class="gatsby-highlight" data-language="sql"><pre style="counter-reset: linenumber NaN" class="language-sql line-numbers"><code class="language-sql"><span class="token keyword">SELECT</span> channel<span class="token punctuation">,</span> <span class="token function">sum</span><span class="token punctuation">(</span>amount<span class="token punctuation">)</span>
+<span class="token keyword">FROM</span> orders_rt
+<span class="token keyword">WHERE</span> channel <span class="token operator">=</span> <span class="token string">'app'</span>
+<span class="token keyword">GROUP</span> <span class="token keyword">BY</span> channel<span class="token punctuation">;</span></code><span aria-hidden="true" class="line-numbers-rows" style="white-space: normal; width: auto; left: 0;"><span></span><span></span><span></span><span></span></span></pre></div>
+<p>由于 <code class="language-text">channel</code> 是排序键的第一列，相同渠道的数据在每个 Part 内相对集中，ClickHouse 可以通过主索引排除大量不匹配的 Granule。</p>
+<p>这里的跳过粒度通常是 Granule，而不是单条记录。因此，即使一个颗粒中只有部分记录符合条件，也可能需要读取该颗粒中的相关数据。</p>
+<p><strong>排序键的字段顺序直接影响数据跳过效率。</strong></p>
+<p>对于 <code class="language-text">ORDER BY (channel, event_time)</code>：</p>
+<ul>
+<li>按 <code class="language-text">channel</code> 过滤：通常能够有效利用主索引。</li>
+<li>按 <code class="language-text">channel</code> 和 <code class="language-text">event_time</code> 过滤：能够进一步缩小候选范围。</li>
+<li>仅按 <code class="language-text">event_time</code> 过滤：通常难以利用这一排序顺序高效跳过颗粒，但仍可能通过月份分区裁剪减少扫描。</li>
+</ul>
+<p>这与 MySQL 联合索引的最左前缀思想有相似之处，但两者的数据结构与读取粒度不同，不能直接等同。</p>
+<p>需要区分两个概念：</p>
+<ul>
+<li><strong>分区裁剪</strong>：跳过不需要访问的整个分区。</li>
+<li><strong>主索引裁剪</strong>：在需要访问的 Part 内跳过不匹配的 Granule。</li>
+</ul>
+<p>例如，查询最近一个月的数据，即使排序键不以时间开头，也可能通过分区裁剪排除其他月份；但在目标月份内部，是否还能有效缩小扫描范围，取决于排序键与过滤条件的匹配程度。</p>
+<p>因此，ClickHouse 的建模重点之一是根据高频查询模式设计排序键，而不是简单将所有可能的过滤字段都放入 <code class="language-text">ORDER BY</code>。</p>
+<p>还需要注意：MergeTree 并不保证所有查询都能跳过大量数据。对于全局聚合、低选择性过滤或与排序键不匹配的查询，仍可能扫描大量数据。</p>
+<p>它解决的是<strong>如何组织和定位数据以减少不必要的读取</strong>，并不能消除所有大规模扫描。</p>
+<h3 id="2-druid通过-rollup-提前减少数据量">2. Druid：通过 Rollup 提前减少数据量<a aria-hidden="true" tabindex="-1" href="#2-druid通过-rollup-提前减少数据量"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>Druid 也采用列式存储，但它提供了一种很有代表性的优化机制：在数据摄入阶段进行 Rollup（预聚合）。</p>
+<p>Rollup 的思路是：如果业务最终只关心汇总指标，就没有必要为每一条原始事件都保留独立的存储行。</p>
+<p>例如，同一分钟内出现了以下订单：</p>
+<div class="prose-table-scroll">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>时间</th><th>渠道</th><th>省份</th><th>金额</th></tr></thead><tbody><tr><td>10:01:03</td><td>app</td><td>北京</td><td>100</td></tr><tr><td>10:01:15</td><td>app</td><td>北京</td><td>200</td></tr><tr><td>10:01:42</td><td>app</td><td>北京</td><td>300</td></tr></tbody></table></div>
+<p>如果 Rollup 的时间粒度是分钟，维度为 <code class="language-text">channel</code> 和 <code class="language-text">province</code>，那么这些记录可以聚合成：</p>
+<div class="prose-table-scroll">
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>时间</th><th>渠道</th><th>省份</th><th>订单数</th><th>GMV</th></tr></thead><tbody><tr><td>10:01:00</td><td>app</td><td>北京</td><td>3</td><td>600</td></tr></tbody></table></div>
+<p>查询时只需要读取聚合后的记录，而不必重新处理全部原始订单。</p>
+<p>以下是一个简化的 Druid <code class="language-text">dataSchema</code> 配置示例：</p>
+<div class="gatsby-highlight" data-language="json"><pre style="counter-reset: linenumber NaN" class="language-json line-numbers"><code class="language-json"><span class="token punctuation">{</span>
+  <span class="token property">"dataSource"</span><span class="token operator">:</span> <span class="token string">"orders_rt"</span><span class="token punctuation">,</span>
+  <span class="token property">"timestampSpec"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"column"</span><span class="token operator">:</span> <span class="token string">"event_time"</span><span class="token punctuation">,</span>
+    <span class="token property">"format"</span><span class="token operator">:</span> <span class="token string">"iso"</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token property">"dimensionsSpec"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"dimensions"</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token string">"channel"</span><span class="token punctuation">,</span> <span class="token string">"province"</span><span class="token punctuation">]</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token property">"metricsSpec"</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+    <span class="token punctuation">{</span>
+      <span class="token property">"type"</span><span class="token operator">:</span> <span class="token string">"count"</span><span class="token punctuation">,</span>
+      <span class="token property">"name"</span><span class="token operator">:</span> <span class="token string">"order_count"</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span>
+      <span class="token property">"type"</span><span class="token operator">:</span> <span class="token string">"longSum"</span><span class="token punctuation">,</span>
+      <span class="token property">"name"</span><span class="token operator">:</span> <span class="token string">"gmv_cents"</span><span class="token punctuation">,</span>
+      <span class="token property">"fieldName"</span><span class="token operator">:</span> <span class="token string">"amount_cents"</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token property">"granularitySpec"</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+    <span class="token property">"type"</span><span class="token operator">:</span> <span class="token string">"uniform"</span><span class="token punctuation">,</span>
+    <span class="token property">"segmentGranularity"</span><span class="token operator">:</span> <span class="token string">"HOUR"</span><span class="token punctuation">,</span>
+    <span class="token property">"queryGranularity"</span><span class="token operator">:</span> <span class="token string">"MINUTE"</span><span class="token punctuation">,</span>
+    <span class="token property">"rollup"</span><span class="token operator">:</span> <span class="token boolean">true</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span></code><span aria-hidden="true" class="line-numbers-rows" style="white-space: normal; width: auto; left: 0;"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span></pre></div>
+<p>这里假设输入金额已经转换为整数分，使用 <code class="language-text">longSum</code> 避免直接使用浮点数累计金额可能产生的精度问题。</p>
+<p>这段配置中有三个关键概念：</p>
+<p><strong><code class="language-text">segmentGranularity</code>：Segment 的时间分区粒度。</strong></p>
+<p>这里按小时组织时间分区。一个小时内可能存在多个 Segment，并不是每个小时必然只有一个 Segment。</p>
+<p><strong><code class="language-text">queryGranularity</code>：摄入时保留的时间精度。</strong></p>
+<p>设为 <code class="language-text">MINUTE</code> 后，时间会被截断到分钟，因此同一分钟内的事件可能参与同一组 Rollup。</p>
+<p>这意味着秒级时间信息不再保留。</p>
+<p><strong><code class="language-text">rollup</code>：是否在摄入时聚合。</strong></p>
+<p>开启后，相同时间桶和相同维度组合的事件可以被合并，指标字段按照 <code class="language-text">metricsSpec</code> 中定义的聚合函数处理。</p>
+<p>Rollup 带来的收益取决于数据分布。</p>
+<p>如果维度较少、重复组合较多，原始数据可能被压缩到很小的行数；但如果包含订单 ID、用户 ID 等高基数字段，每条记录的维度组合几乎都不同，Rollup 就很难有效减少行数。</p>
+<p>还有一个容易忽略的限制：<strong>Druid 流式摄入通常采用 Best-effort Rollup，而不保证所有相同维度组合在全局只保留一行。</strong></p>
+<p>由于流式任务会并行处理和分批发布 Segment，相同时间桶、相同维度的数据仍可能分布在不同 Segment 中。查询时需要继续对这些聚合结果进行合并。</p>
+<p>因此，Rollup 的效果应该通过实际摄入前后的行数、存储量和查询耗时验证，而不能假设每个维度组合一定只对应一条物理记录。</p>
+<h3 id="3-预聚合需要考虑指标的可合并性">3. 预聚合需要考虑指标的可合并性<a aria-hidden="true" tabindex="-1" href="#3-预聚合需要考虑指标的可合并性"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>Rollup 并不适用于所有指标。</p>
+<p>例如：</p>
+<ul>
+<li>订单量：可以将各时间段的 <code class="language-text">count</code> 相加。</li>
+<li>GMV：可以将各时间段的 <code class="language-text">sum</code> 相加。</li>
+<li>平均客单价：应保留总金额和订单数，查询时再计算平均值。</li>
+<li>活跃用户数（UV）：不能直接将各时间段的去重人数相加。</li>
+</ul>
+<p>原因在于，同一用户可能出现在多个时间桶中。假设上午有 100 个活跃用户，下午有 120 个活跃用户，全天 UV 不一定是 220。</p>
+<p>如果要预聚合活跃用户数，需要保留能够跨时间段合并的去重状态，例如 HLL 或 Theta Sketch，或者保留用户标识以支持精确去重。</p>
+<p>这说明预聚合不仅是存储层优化，也要求在建模时明确：</p>
+<p><strong>哪些指标可以直接相加，哪些指标需要保存中间聚合状态，哪些指标在丢失明细后无法重新计算。</strong></p>
+<h3 id="4-明细保留与预聚合如何选择">4. 明细保留与预聚合如何选择<a aria-hidden="true" tabindex="-1" href="#4-明细保留与预聚合如何选择"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>ClickHouse 和 Druid 并不是严格对立的两条路线。</p>
+<p>ClickHouse 可以通过物化视图、SummingMergeTree、AggregatingMergeTree 等机制实现预聚合；Druid 也可以关闭 Rollup，保留事件级数据。</p>
+<p>因此，两者的区别不能简单概括为「ClickHouse 查明细，Druid 查汇总」。</p>
+<p>更准确的理解是：</p>
+<ul>
+<li><strong>明细存储</strong>：保留较完整的数据分析能力，支持后续增加维度、改变时间粒度及追溯原始记录，但查询可能需要处理较多数据。</li>
+<li><strong>预聚合存储</strong>：通过提前计算降低查询成本，但会限制可以查询的字段和指标，部分信息一旦丢弃便无法从汇总结果恢复。</li>
+</ul>
+<p>如果业务需要频繁下钻到单条订单、灵活增加分析维度，那么保留明细通常更有价值。</p>
+<p>如果业务的核心指标和维度相对稳定、查询量较大，并且可以接受一定程度的信息损失，那么预聚合能够显著降低重复计算成本。</p>
+<p>实际选型还需要进一步比较查询延迟、并发、写入吞吐、索引效果、运维复杂度和总体资源成本，不能仅根据是否需要预聚合决定使用哪一个引擎。</p>
+<hr>
+<h2 id="使用限制与工程问题">使用限制与工程问题<a aria-hidden="true" tabindex="-1" href="#使用限制与工程问题"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h2>
+<p>前面的分析主要关注查询性能。但 OLAP 引擎进入实际业务后，还需要面对数据更新、实时摄入、查询并发和数据模型演进等问题。</p>
+<h3 id="1-更新与删除列式存储更适合追加写入">1. 更新与删除：列式存储更适合追加写入<a aria-hidden="true" tabindex="-1" href="#1-更新与删除列式存储更适合追加写入"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>ClickHouse 的 MergeTree 数据以 Part 为单位组织。Part 写入完成后通常不可原地修改，后台 Merge 负责合并和重组数据。</p>
+<p>传统的 <code class="language-text">ALTER TABLE ... UPDATE/DELETE</code> 使用 Mutation 机制，通常需要重写受影响的数据 Part 或相关列文件，因此频繁更新的成本较高。Mutation 默认异步执行，也可以通过设置等待完成。</p>
+<p>对于更新频繁的业务，可以考虑版本化追加写入、ReplacingMergeTree 等机制，但这些方式并不等价于 OLTP 数据库的原地更新。</p>
+<p>Druid 的已发布 Segment 同样不可原地修改。历史数据发生变化时，通常需要通过重新摄入、覆盖相应时间分区或其他重建流程处理。</p>
+<p>因此，两者更适合追加型事件和分析数据，而不适合直接替代高频事务更新的数据库。</p>
+<h3 id="2-去重与乱序需要区分存储语义和业务语义">2. 去重与乱序：需要区分存储语义和业务语义<a aria-hidden="true" tabindex="-1" href="#2-去重与乱序需要区分存储语义和业务语义"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>实时数据链路中常见两个问题：</p>
+<ul>
+<li><strong>重复事件</strong>：消息重试或上游重复投递，导致相同订单被处理多次。</li>
+<li><strong>乱序与迟到</strong>：事件的发生时间与实际进入分析系统的时间不一致。</li>
+</ul>
+<p>ClickHouse 的 ReplacingMergeTree 可以按照排序键识别不同版本的数据，并在后台合并时进行替换。</p>
+<p>但后台 Merge 是异步的，因此查询时仍可能看到尚未合并的重复版本。对于要求立即获得去重结果的查询，可以使用 <code class="language-text">FINAL</code> 或显式聚合去重，但会增加计算成本。</p>
+<p>需要注意，ReplacingMergeTree 的去重依据是排序键，不是自动识别业务订单 ID。排序键设计不正确，可能导致无法去重或错误合并。</p>
+<p>Druid 的 Kafka 摄入服务通过 Kafka 分区、Offset 管理以及 Segment 发布协调，提供摄入链路中的 Exactly-once 保障。</p>
+<p>但这不意味着业务事件天然不会重复。如果上游将同一订单事件以不同 Offset 写入 Kafka，摄入系统仍可能将它们作为不同事件处理。</p>
+<p>对于迟到数据，Druid 可以配置 <code class="language-text">lateMessageRejectionPeriod</code> 等参数限制接收范围；这类配置是可选的，并非默认拒绝所有迟到事件。</p>
+<p>ClickHouse 通常也能接收事件时间较早的数据，并将其写入对应分区的新 Part，后续再通过后台 Merge 整理。</p>
+<p>因此，需要分别定义：</p>
+<ul>
+<li>传输层是否允许重试。</li>
+<li>摄入层如何处理重复消息。</li>
+<li>存储层是否有版本合并机制。</li>
+<li>查询层是否需要强制去重。</li>
+<li>业务层最终如何保证指标口径正确。</li>
+</ul>
+<p><strong>摄入 Exactly-once 不等于业务事件 Exactly-once，更不等于聚合指标必然正确。</strong></p>
+<h3 id="3-排序键与维度模型优化依赖查询模式">3. 排序键与维度模型：优化依赖查询模式<a aria-hidden="true" tabindex="-1" href="#3-排序键与维度模型优化依赖查询模式"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>ClickHouse 的排序键决定数据在 Part 内的组织方式。</p>
+<p>如果查询条件与排序键匹配，可以跳过较多 Granule；如果大量查询无法利用排序键，就需要依赖列式扫描、分区裁剪或其他索引和预聚合机制。</p>
+<p>Druid 的 Rollup 则要求提前确定保留哪些维度、聚合哪些指标。</p>
+<p>如果后来需要增加一个此前被丢弃的维度，就无法仅从已有汇总数据恢复，必须依赖保留的原始数据重新摄入。</p>
+<p>两者都存在建模约束，只是侧重点不同：</p>
+<ul>
+<li>ClickHouse 更关注数据排序如何匹配常见过滤条件。</li>
+<li>Druid 在启用 Rollup 时，还需要关注聚合粒度、维度基数和指标可合并性。</li>
+</ul>
+<p>因此，建模之前应先收集主要查询模式，而不是仅根据原始业务表结构直接建立 OLAP 表。</p>
+<h3 id="4-写入模式需要控制小批量写入与后台整理成本">4. 写入模式：需要控制小批量写入与后台整理成本<a aria-hidden="true" tabindex="-1" href="#4-写入模式需要控制小批量写入与后台整理成本"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>列式存储通常更适合批量追加，而不是高频逐行随机写入。</p>
+<p>ClickHouse 每次写入可能生成新的 Part，后台再执行 Merge。如果持续产生大量小 Part，后台合并速度跟不上写入速度，就可能造成 Part 数量增长、查询性能下降，甚至出现 <code class="language-text">Too many parts</code> 问题。</p>
+<p>因此，通常需要合理控制写入批次、写入频率和分区数量。</p>
+<p>Druid 流式摄入会由摄入任务构建并发布 Segment，也需要控制任务并发、Segment 大小、发布频率和后续 Compaction 成本。</p>
+<p>两者都需要关注数据从进入系统到形成适合查询的物理布局这一过程，而不仅是单次写入吞吐。</p>
+<h3 id="5-查询并发高扫描吞吐不等于无限并发">5. 查询并发：高扫描吞吐不等于无限并发<a aria-hidden="true" tabindex="-1" href="#5-查询并发高扫描吞吐不等于无限并发"><svg t="1685947446267" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4780" xmlns:xlink="http://www.w3.org/1999/xlink" width="25" height="25"><path d="M282.453333 676.693333m-181.333333 0a181.333333 181.333333 0 1 0 362.666667 0 181.333333 181.333333 0 1 0-362.666667 0Z" fill="#FFCA5F" p-id="4781"></path><path d="M570.453333 111.36m-42.666666 0a42.666667 42.666667 0 1 0 85.333333 0 42.666667 42.666667 0 1 0-85.333333 0Z" fill="#FFCA5F" p-id="4782"></path><path d="M388.053333 866.346667A208 208 0 0 1 241.066667 512l106.666666-106.666667 45.226667 45.226667-106.666667 106.666667A144 144 0 1 0 490.666667 760.32l107.733333-106.666667 45.226667 45.226667-107.733334 106.666667a207.146667 207.146667 0 0 1-147.84 60.8zM723.413333 617.173333l-45.226666-45.226666 100.906666-100.906667A144 144 0 1 0 576 267.52l-100.906667 100.906667-45.226666-45.44 100.906666-100.906667A208 208 0 0 1 824.32 516.266667z" fill="#5C1CF7" p-id="4783"></path><path d="M442.794667 558.506667l134.570666-134.549334 45.248 45.269334-134.549333 134.549333z" fill="#5C1CF7" p-id="4784"></path></svg></a></h3>
+<p>列式引擎可以高效处理大规模扫描，但聚合查询仍然会消耗 CPU 和内存。</p>
+<p>例如，高基数 <code class="language-text">GROUP BY</code> 可能产生较大的哈希聚合状态；多个复杂查询同时运行时，会竞争 CPU、内存、磁盘带宽和执行线程。</p>
+<p>ClickHouse 可以通过查询并发、线程数、内存限制以及分布式部署等机制进行资源控制。</p>
+<p>Druid 则通过 Broker、Historical、实时摄入任务等组件承担不同职责，查询处理能力受节点资源、Segment 分布和处理线程等因素影响。</p>
+<p>两者能够承载的并发量不能简单用固定数字描述，需要结合查询复杂度、数据规模、缓存命中率和集群资源进行压测。</p>
+<p>因此，面向数据看板时，需要同时评估：</p>
+<ul>
+<li>单次查询的 P95/P99 延迟。</li>
+<li>不同并发下的吞吐与资源占用。</li>
+<li>高基数聚合的内存开销。</li>
+<li>实时摄入与查询之间的资源竞争。</li>
+<li>是否需要缓存、预聚合或异步查询。</li>
+</ul>
+<p><strong>参考资料</strong></p>
+<ul>
+<li>ClickHouse 22.x 官方文档（MergeTree 引擎、排序键、稀疏索引、granularity、ReplacingMergeTree、分区裁剪）</li>
+<li>Druid 0.22 官方文档（rollup、segment、datasource、segmentGranularity、queryGranularity、Kafka 摄入）</li>
+<li>Dremel 论文（Google，2010）——列存与嵌套数据查询的早期参照</li>
+<li>MonetDB/X100（Boncz 等，2005）——向量化执行与延迟物化的来源</li>
+<li><a href="/post/2015/10-24-mysql%E7%B4%A2%E5%BC%95%E4%B8%8E%E6%85%A2%E6%9F%A5%E8%AF%A2/">MySQL 索引与慢查询：B+ 树如何减少扫描</a>（B+ 树有序性与索引失效，行存对照）</li>
+<li><a href="/post/2021/03-17-elasticsearch%E4%B8%8D%E6%98%AF%E6%95%B0%E6%8D%AE%E5%BA%93/">Elasticsearch 的近实时模型与误用为数据库的后果</a>（ES 聚合与列存的边界对照）</li>
+</ul></div><hr class="my-8 border-theme-subtle"><astro-island uid="Zul8W9" prefix="r6" component-url="/_astro/PostEngagement.6ZAhPkvq.js" component-export="PostEngagement" renderer-url="/_astro/client.CNwyrcNE.js" props="{&quot;postPath&quot;:[0,&quot;/post/2022/06-15-clickhouse与druid/&quot;],&quot;words&quot;:[0,1001],&quot;paragraphs&quot;:[0,223]}" ssr client="load" opts="{&quot;name&quot;:&quot;PostEngagement&quot;,&quot;value&quot;:true}" await-children><div class="flex justify-between items-center text-xs text-foreground-muted mb-8"><span class="font-medium">共 <!-- -->1001<!-- --> 字 · <!-- -->223<!-- --> 段落</span></div><!--astro:end--></astro-island><div class="mb-10"><div style="display:flex;align-items:center"><img src="/_astro/profile-pic.CfB-s2yk_9LBFR.jpg" width="50" height="50" alt="ximing" loading="lazy" decoding="async" style="margin-right:0.5rem;margin-bottom:0;min-width:50px;border-radius:100%"/><p class="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-foreground-secondary"><span>Follow on</span><a href="https://github.com/ximing" target="_blank" rel="external nofollow noopener noreferrer" class="inline-flex items-center gap-1 rounded-md bg-accent-subtle px-2 py-1 text-sm font-semibold text-accent transition-colors duration-200 hover:bg-accent hover:text-accent-foreground" aria-label="Follow on GitHub"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M208,104v8a48,48,0,0,1-48,48H136a32,32,0,0,1,32,32v40H104V192a32,32,0,0,1,32-32H112a48,48,0,0,1-48-48v-8a49.28,49.28,0,0,1,8.51-27.3A51.92,51.92,0,0,1,76,32a52,52,0,0,1,43.83,24h32.34A52,52,0,0,1,196,32a51.92,51.92,0,0,1,3.49,44.7A49.28,49.28,0,0,1,208,104Z" opacity="0.2"></path><path d="M208.3,75.68A59.74,59.74,0,0,0,202.93,28,8,8,0,0,0,196,24a59.75,59.75,0,0,0-48,24H124A59.75,59.75,0,0,0,76,24a8,8,0,0,0-6.93,4,59.78,59.78,0,0,0-5.38,47.68A58.14,58.14,0,0,0,56,104v8a56.06,56.06,0,0,0,48.44,55.47A39.8,39.8,0,0,0,96,192v8H72a24,24,0,0,1-24-24A40,40,0,0,0,8,136a8,8,0,0,0,0,16,24,24,0,0,1,24,24,40,40,0,0,0,40,40H96v16a8,8,0,0,0,16,0V192a24,24,0,0,1,48,0v40a8,8,0,0,0,16,0V192a39.8,39.8,0,0,0-8.44-24.53A56.06,56.06,0,0,0,216,112v-8A58,58,0,0,0,208.3,75.68ZM200,112a40,40,0,0,1-40,40H112a40,40,0,0,1-40-40v-8a41.74,41.74,0,0,1,6.9-22.48A8,8,0,0,0,80,73.83a43.81,43.81,0,0,1,.79-33.58,43.88,43.88,0,0,1,32.32,20.06A8,8,0,0,0,119.82,64h32.35a8,8,0,0,0,6.74-3.69,43.87,43.87,0,0,1,32.32-20.06A43.81,43.81,0,0,1,192,73.83a8.09,8.09,0,0,0,1,7.65A41.76,41.76,0,0,1,200,104Z"></path></svg>GitHub</a></p></div></div><div><nav class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-10" aria-label="文章导航"><div class="sm:col-start-1"><a href="/post/2022/06-02-MBTI学习与理解/" rel="prev" class="group block p-3.5 sm:p-4 rounded-xl bg-background-secondary hover:bg-background-tertiary transition-all duration-200 min-h-[40px]"><span class="text-[11px] text-foreground-muted mb-1.5 block">← 上一篇</span><span class="text-xs font-medium text-foreground group-hover:text-accent transition-colors line-clamp-2">MBTI学习与理解</span></a></div><div class="sm:col-start-2 sm:text-right"><a href="/post/2022/06-19-JSVM3-函数与作用域/" rel="next" class="group block p-3.5 sm:p-4 rounded-xl bg-background-secondary hover:bg-background-tertiary transition-all duration-200 min-h-[40px]"><span class="text-[11px] text-foreground-muted mb-1.5 block">下一篇 →</span><span class="text-xs font-medium text-foreground group-hover:text-accent transition-colors line-clamp-2">JSVM3 如何实现函数调用、作用域与声明提升</span></a></div></nav><nav class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-10" aria-label="系列导航"><div class="sm:col-span-2 flex items-center gap-1.5 text-[11px] text-foreground-muted"><span class="text-accent">📖</span><a href="/series/middleware/" class="hover:text-accent transition-colors duration-200">《后端中间件学习笔记》</a><span>· 第 21 篇 · 共 21 篇</span></div><div class="sm:col-start-1"><a href="/post/2021/10-20-链路追踪/" rel="prev" class="group block p-3.5 sm:p-4 rounded-xl bg-background-secondary hover:bg-background-tertiary transition-all duration-200 min-h-[40px]"><span class="text-[11px] text-foreground-muted mb-1.5 block">← 系列上一篇</span><span class="text-xs font-medium text-foreground group-hover:text-accent transition-colors line-clamp-2">链路追踪：Dapper 模型与埋点的取舍</span></a></div><div class="sm:col-start-2 sm:text-right"></div></nav><section class="mb-10" aria-label="相关文章"><h2 class="text-sm font-bold text-foreground font-serif mb-3">相关文章</h2><div class="grid grid-cols-1 sm:grid-cols-3 gap-3"><a href="/post/2021/10-20-链路追踪/" class="group block p-4 bg-background-card rounded-2xl shadow-xs hover:shadow-md transition-shadow duration-200"><span class="text-xs font-medium text-foreground group-hover:text-accent transition-colors line-clamp-2">链路追踪：Dapper 模型与埋点的取舍</span><time class="mt-2 block text-[11px] text-foreground-muted tabular-nums">2021-10-20</time></a><a href="/post/2021/03-17-elasticsearch不是数据库/" class="group block p-4 bg-background-card rounded-2xl shadow-xs hover:shadow-md transition-shadow duration-200"><span class="text-xs font-medium text-foreground group-hover:text-accent transition-colors line-clamp-2">Elasticsearch 的近实时模型与误用为数据库的后果</span><time class="mt-2 block text-[11px] text-foreground-muted tabular-nums">2021-03-17</time></a><a href="/post/2020/11-18-分布式事务/" class="group block p-4 bg-background-card rounded-2xl shadow-xs hover:shadow-md transition-shadow duration-200"><span class="text-xs font-medium text-foreground group-hover:text-accent transition-colors line-clamp-2">分布式事务：2PC 的代价与业务补偿模式</span><time class="mt-2 block text-[11px] text-foreground-muted tabular-nums">2020-11-18</time></a></div></section><script>(function(){let e=(e,t)=>{let n=async()=>{await(await e())()},r=typeof t.value==`object`?t.value:void 0,i={timeout:r==null?void 0:r.timeout};`requestIdleCallback`in window?window.requestIdleCallback(n,i):setTimeout(n,i.timeout||200)};(self.Astro||(self.Astro={})).idle=e,window.dispatchEvent(new Event(`astro:idle`))})();</script><astro-island uid="Z14tvVb" prefix="r7" component-url="/_astro/CommentsSection.c-ZqXqYP.js" component-export="CommentsSection" renderer-url="/_astro/client.CNwyrcNE.js" props="{&quot;postPath&quot;:[0,&quot;/post/2022/06-15-clickhouse与druid/&quot;]}" ssr client="idle" opts="{&quot;name&quot;:&quot;CommentsSection&quot;,&quot;value&quot;:true}" await-children><section class="rounded-xl bg-background-secondary p-4 sm:p-6 shadow-xs"></section><!--astro:end--></astro-island></div></div><div class="toc-slot hidden xl:block"><script>(function(){let e=(e,t)=>{let n=async()=>{await(await e())()};if(t.value){let e=matchMedia(t.value);e.matches?n():e.addEventListener(`change`,n,{once:!0})}};(self.Astro||(self.Astro={})).media=e,window.dispatchEvent(new Event(`astro:media`))})();</script><astro-island uid="sDG1H" prefix="r8" component-url="/_astro/TableOfContents.CPUq2D_s.js" component-export="TableOfContents" renderer-url="/_astro/client.CNwyrcNE.js" props="{&quot;html&quot;:[0,&quot;&lt;ul&gt;\n&lt;li&gt;\n&lt;p&gt;&lt;a href=\&quot;#%E7%B3%BB%E5%88%97%E7%9B%AE%E5%BD%95\&quot;&gt;系列目录&lt;/a&gt;&lt;/p&gt;\n&lt;/li&gt;\n&lt;li&gt;\n&lt;p&gt;&lt;a href=\&quot;#mysql-%E6%89%A7%E8%A1%8C%E7%9C%8B%E6%9D%BF%E6%9F%A5%E8%AF%A2%E7%9A%84%E9%99%90%E5%88%B6\&quot;&gt;MySQL 执行看板查询的限制&lt;/a&gt;&lt;/p&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;a href=\&quot;#%E5%9C%BA%E6%99%AF%E8%83%8C%E6%99%AF%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81%E5%88%97%E5%BC%8F-olap-%E5%BC%95%E6%93%8E\&quot;&gt;场景背景：为什么需要列式 OLAP 引擎&lt;/a&gt;&lt;/li&gt;\n&lt;/ul&gt;\n&lt;/li&gt;\n&lt;li&gt;\n&lt;p&gt;&lt;a href=\&quot;#%E5%88%97%E5%AD%98%E4%B8%BA%E4%BB%80%E4%B9%88%E9%80%82%E5%90%88%E5%88%86%E6%9E%90%E5%9E%8B%E6%9F%A5%E8%AF%A2\&quot;&gt;列存为什么适合分析型查询&lt;/a&gt;&lt;/p&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;a href=\&quot;#1-%E6%8C%89%E5%88%97%E8%AF%BB%E5%8F%96%E5%87%8F%E5%B0%91%E6%97%A0%E5%85%B3%E6%95%B0%E6%8D%AE%E7%9A%84-io\&quot;&gt;1. 按列读取：减少无关数据的 I/O&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#2-%E7%BC%96%E7%A0%81%E4%B8%8E%E5%8E%8B%E7%BC%A9%E9%99%8D%E4%BD%8E%E5%AD%98%E5%82%A8%E5%92%8C%E6%89%AB%E6%8F%8F%E6%88%90%E6%9C%AC\&quot;&gt;2. 编码与压缩：降低存储和扫描成本&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#3-%E5%90%91%E9%87%8F%E5%8C%96%E6%89%A7%E8%A1%8C%E4%B8%8E%E5%BB%B6%E8%BF%9F%E7%89%A9%E5%8C%96%E5%87%8F%E5%B0%91%E8%AE%A1%E7%AE%97%E5%BC%80%E9%94%80\&quot;&gt;3. 向量化执行与延迟物化：减少计算开销&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#%E5%B0%8F%E7%BB%93\&quot;&gt;小结&lt;/a&gt;&lt;/li&gt;\n&lt;/ul&gt;\n&lt;/li&gt;\n&lt;li&gt;\n&lt;p&gt;&lt;a href=\&quot;#clickhouse-%E4%B8%8E-druid%E4%B8%A4%E7%A7%8D%E4%B8%8D%E5%90%8C%E7%9A%84%E6%95%B0%E6%8D%AE%E4%BC%98%E5%8C%96%E6%80%9D%E8%B7%AF\&quot;&gt;ClickHouse 与 Druid：两种不同的数据优化思路&lt;/a&gt;&lt;/p&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;a href=\&quot;#1-clickhouse%E9%80%9A%E8%BF%87%E6%8E%92%E5%BA%8F%E4%B8%8E%E7%A8%80%E7%96%8F%E7%B4%A2%E5%BC%95%E5%87%8F%E5%B0%91%E6%89%AB%E6%8F%8F\&quot;&gt;1. ClickHouse：通过排序与稀疏索引减少扫描&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#2-druid%E9%80%9A%E8%BF%87-rollup-%E6%8F%90%E5%89%8D%E5%87%8F%E5%B0%91%E6%95%B0%E6%8D%AE%E9%87%8F\&quot;&gt;2. Druid：通过 Rollup 提前减少数据量&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#3-%E9%A2%84%E8%81%9A%E5%90%88%E9%9C%80%E8%A6%81%E8%80%83%E8%99%91%E6%8C%87%E6%A0%87%E7%9A%84%E5%8F%AF%E5%90%88%E5%B9%B6%E6%80%A7\&quot;&gt;3. 预聚合需要考虑指标的可合并性&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#4-%E6%98%8E%E7%BB%86%E4%BF%9D%E7%95%99%E4%B8%8E%E9%A2%84%E8%81%9A%E5%90%88%E5%A6%82%E4%BD%95%E9%80%89%E6%8B%A9\&quot;&gt;4. 明细保留与预聚合如何选择&lt;/a&gt;&lt;/li&gt;\n&lt;/ul&gt;\n&lt;/li&gt;\n&lt;li&gt;\n&lt;p&gt;&lt;a href=\&quot;#%E4%BD%BF%E7%94%A8%E9%99%90%E5%88%B6%E4%B8%8E%E5%B7%A5%E7%A8%8B%E9%97%AE%E9%A2%98\&quot;&gt;使用限制与工程问题&lt;/a&gt;&lt;/p&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;a href=\&quot;#1-%E6%9B%B4%E6%96%B0%E4%B8%8E%E5%88%A0%E9%99%A4%E5%88%97%E5%BC%8F%E5%AD%98%E5%82%A8%E6%9B%B4%E9%80%82%E5%90%88%E8%BF%BD%E5%8A%A0%E5%86%99%E5%85%A5\&quot;&gt;1. 更新与删除：列式存储更适合追加写入&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#2-%E5%8E%BB%E9%87%8D%E4%B8%8E%E4%B9%B1%E5%BA%8F%E9%9C%80%E8%A6%81%E5%8C%BA%E5%88%86%E5%AD%98%E5%82%A8%E8%AF%AD%E4%B9%89%E5%92%8C%E4%B8%9A%E5%8A%A1%E8%AF%AD%E4%B9%89\&quot;&gt;2. 去重与乱序：需要区分存储语义和业务语义&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#3-%E6%8E%92%E5%BA%8F%E9%94%AE%E4%B8%8E%E7%BB%B4%E5%BA%A6%E6%A8%A1%E5%9E%8B%E4%BC%98%E5%8C%96%E4%BE%9D%E8%B5%96%E6%9F%A5%E8%AF%A2%E6%A8%A1%E5%BC%8F\&quot;&gt;3. 排序键与维度模型：优化依赖查询模式&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#4-%E5%86%99%E5%85%A5%E6%A8%A1%E5%BC%8F%E9%9C%80%E8%A6%81%E6%8E%A7%E5%88%B6%E5%B0%8F%E6%89%B9%E9%87%8F%E5%86%99%E5%85%A5%E4%B8%8E%E5%90%8E%E5%8F%B0%E6%95%B4%E7%90%86%E6%88%90%E6%9C%AC\&quot;&gt;4. 写入模式：需要控制小批量写入与后台整理成本&lt;/a&gt;&lt;/li&gt;\n&lt;li&gt;&lt;a href=\&quot;#5-%E6%9F%A5%E8%AF%A2%E5%B9%B6%E5%8F%91%E9%AB%98%E6%89%AB%E6%8F%8F%E5%90%9E%E5%90%90%E4%B8%8D%E7%AD%89%E4%BA%8E%E6%97%A0%E9%99%90%E5%B9%B6%E5%8F%91\&quot;&gt;5. 查询并发：高扫描吞吐不等于无限并发&lt;/a&gt;&lt;/li&gt;\n&lt;/ul&gt;\n&lt;/li&gt;\n&lt;/ul&gt;&quot;]}" ssr client="media" opts="{&quot;name&quot;:&quot;TableOfContents&quot;,&quot;value&quot;:&quot;(min-width: 1280px)&quot;}"></astro-island></div></div></article></main><footer class="w-full bg-background-secondary"><div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8"><div class="flex flex-col sm:flex-row items-center justify-center gap-6"><div class="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 text-sm text-foreground-secondary"><a href="/rss.xml" target="_blank" class="group flex items-center gap-2 hover:text-primary transition-colors duration-200" aria-label="RSS Feed"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" class="transition-transform duration-200 group-hover:scale-110"><path d="M216,200H56V40A160,160,0,0,1,216,200Z" opacity="0.2"></path><path d="M106.91,149.09A71.53,71.53,0,0,1,128,200a8,8,0,0,1-16,0,56,56,0,0,0-56-56,8,8,0,0,1,0-16A71.53,71.53,0,0,1,106.91,149.09ZM56,80a8,8,0,0,0,0,16A104,104,0,0,1,160,200a8,8,0,0,0,16,0A120,120,0,0,0,56,80Zm118.79,1.21A166.89,166.89,0,0,0,56,32a8,8,0,0,0,0,16A151,151,0,0,1,163.48,92.52,151,151,0,0,1,208,200a8,8,0,0,0,16,0A166.9,166.9,0,0,0,174.79,81.21ZM60,184a12,12,0,1,0,12,12A12,12,0,0,0,60,184Z"></path></svg><span>RSS</span></a><span class="hidden sm:inline text-foreground-muted">·</span><span>© <!-- -->2026<!-- --> <!-- -->ximing</span></div></div><div class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-6 text-xs text-foreground-secondary"><a href="mailto:morningxm@hotmail.com" class="flex items-center gap-1 hover:text-primary transition-colors duration-200" aria-label="邮箱联系方式"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 256 256"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48Zm-96,85.15L52.57,64H203.43ZM98.71,128,40,181.81V74.19Zm11.84,10.85,12,11.05a8,8,0,0,0,10.82,0l12-11.05,58,53.15H52.57ZM157.29,128,216,74.18V181.82Z"></path></svg><span>morningxm@hotmail.com</span></a><span class="hidden sm:inline text-foreground-muted">·</span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 hover:text-primary transition-colors duration-200"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 256 256"><path d="M128,24h0A104,104,0,1,0,232,128,104.12,104.12,0,0,0,128,24Zm88,104a87.61,87.61,0,0,1-3.33,24H174.16a157.44,157.44,0,0,0,0-48h38.51A87.61,87.61,0,0,1,216,128ZM102,168H154a115.11,115.11,0,0,1-26,45A115.27,115.27,0,0,1,102,168Zm-3.9-16a140.84,140.84,0,0,1,0-48h59.88a140.84,140.84,0,0,1,0,48ZM40,128a87.61,87.61,0,0,1,3.33-24H81.84a157.44,157.44,0,0,0,0,48H43.33A87.61,87.61,0,0,1,40,128ZM154,88H102a115.11,115.11,0,0,1,26-45A115.27,115.27,0,0,1,154,88Zm52.33,0H170.71a135.28,135.28,0,0,0-22.3-45.6A88.29,88.29,0,0,1,206.37,88ZM107.59,42.4A135.28,135.28,0,0,0,85.29,88H49.63A88.29,88.29,0,0,1,107.59,42.4ZM49.63,168H85.29a135.28,135.28,0,0,0,22.3,45.6A88.29,88.29,0,0,1,49.63,168Zm98.78,45.6a135.28,135.28,0,0,0,22.3-45.6h35.66A88.29,88.29,0,0,1,148.41,213.6Z"></path></svg><span>京ICP备16033518号-1</span></a><span class="hidden sm:inline text-foreground-muted">·</span><span>Design By XiMing</span></div></div></footer></div><script>
+      // 导航高亮(方案 §6.2):SiteChrome 加了 transition:persist,岛 props 跨页
+      // 不更新,Gatsby 的 activeClassName/partiallyActive 机制同步作废;改由本
+      // 脚本按 location.pathname 对 Header 输出的 a[data-nav-to] 增删高亮类。
+      // 两套规则复刻 Header 现状:
+      // - 桌面(a.nav-link,原 Header.tsx:128-136):加 nav-link-active;
+      //   "/" 精确匹配,其余前缀匹配(partiallyActive={link.to !== "/"})。
+      // - 移动(#mobile-menu a,原 Header.tsx:250-263):加 text-accent
+      //   bg-accent-subtle;仅精确匹配(移动 Link 未传 partiallyActive)。
+      // astro:page-load 首屏与每次换页都触发,一处监听覆盖两种场景。
+      // 首屏时序坑:page-load 可能先于 SiteChrome 岛的 React hydration,
+      // 此时加的高亮类会被 hydration 按 vdom 抹掉(实测);astro-island 水合
+      // 完成时派发 astro:hydrate,补挂一次性监听重放一遍。本脚本内容跨页
+      // 逐字相同,ClientRouter 对其去重只执行一次,监听不会累积。
+      function updateNavHighlight() {
+        var path = location.pathname;
+        document
+          .querySelectorAll("a.nav-link[data-nav-to]")
+          .forEach(function (a) {
+            var to = a.getAttribute("data-nav-to");
+            var active = to === "/" ? path === "/" : path.indexOf(to) === 0;
+            a.classList.toggle("nav-link-active", active);
+          });
+        document
+          .querySelectorAll("#mobile-menu a[data-nav-to]")
+          .forEach(function (a) {
+            var to = a.getAttribute("data-nav-to");
+            var active = path === to;
+            a.classList.toggle("text-accent", active);
+            a.classList.toggle("bg-accent-subtle", active);
+          });
+      }
+      document.addEventListener("astro:page-load", updateNavHighlight);
+      var chromeIsland = document.querySelector(
+        'astro-island[data-astro-transition-persist="chrome"]'
+      );
+      if (chromeIsland) {
+        chromeIsland.addEventListener("astro:hydrate", updateNavHighlight, {
+          once: true,
+        });
+      }
+    </script><script type="module" src="/_astro/BaseLayout.astro_astro_type_script_index_0_lang.WEkGCcoo.js"></script><script type="text/javascript" async src="https://s4.cnzz.com/z_stat.php?id=1278634919&web_id=1278634919"></script></body></html>
